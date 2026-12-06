@@ -23,11 +23,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "string.h"
-#include "BootLoader.h"
-#include "App_BootLoader.h"
-#include "at24c64.h"
-#include "w25q32.h"
+#include "hal_init.h"
+#include "hal_extflash.h"
+#include "lib_trace.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -93,9 +91,11 @@ int main(void)
   MX_GPIO_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  IIC_Init();
-  SPI_Init();
-  // HAL_UARTEx_ReceiveToIdle_IT(&huart1, bootLoaderReceiverBuff, BOOTLOADER_UART_RECEIVE_BUFF_SIZE);
+  if (Hal_InitPerif() != HAL_EXTFLASH_OK)
+  {
+    LIB_TRACE_ERR("Board storage init failed\r\n");
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -105,7 +105,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // App_BootLoader_Work();
+    /* The firmware receive/install state machine is still under development. */
   }
   /* USER CODE END 3 */
 }

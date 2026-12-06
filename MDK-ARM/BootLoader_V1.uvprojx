@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,STM32F429xx</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../drv;../app</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;..\PWR_Platform\app;..\PWR_Platform\drv;..\PWR_Platform\hal;..\PWR_Platform\lib;..\PWR_Platform\dos</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -507,39 +507,82 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>drv</GroupName>
+          <GroupName>PWR_Platform/app</GroupName>
           <Files>
             <File>
-              <FileName>drv_iic.c</FileName>
+              <FileName>app_bootloader.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\drv\drv_iic.c</FilePath>
+              <FilePath>../PWR_Platform/app/app_bootloader.c</FilePath>
             </File>
             <File>
-              <FileName>drv_spi.c</FileName>
+              <FileName>at24c64.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\drv\drv_spi.c</FilePath>
+              <FilePath>../PWR_Platform/app/at24c64.c</FilePath>
             </File>
           </Files>
         </Group>
         <Group>
-          <GroupName>app</GroupName>
+          <GroupName>PWR_Platform/hal</GroupName>
           <Files>
             <File>
-              <FileName>at24c64.c</FileName>
+              <FileName>hal_init.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\app\at24c64.c</FilePath>
+              <FilePath>../PWR_Platform/hal/hal_init.c</FilePath>
             </File>
             <File>
-              <FileName>w25q32.c</FileName>
+              <FileName>hal_extflash.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\app\w25q32.c</FilePath>
-            </File>
-            <File>
-              <FileName>app_bootloader.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\app\app_bootloader.c</FilePath>
+              <FilePath>../PWR_Platform/hal/hal_extflash.c</FilePath>
             </File>
           </Files>
+        </Group>
+        <Group>
+          <GroupName>PWR_Platform/lib</GroupName>
+          <Files>
+            <File>
+              <FileName>lib_tick.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/lib/lib_tick.c</FilePath>
+            </File>
+            <File>
+              <FileName>lib_trace.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/lib/lib_trace.c</FilePath>
+            </File>
+            <File>
+              <FileName>lib_security.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/lib/lib_security.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>PWR_Platform/drv</GroupName>
+          <Files>
+            <File>
+              <FileName>drv_iic.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/drv/drv_iic.c</FilePath>
+            </File>
+            <File>
+              <FileName>drv_spi.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/drv/drv_spi.c</FilePath>
+            </File>
+            <File>
+              <FileName>drv_w25q32.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/drv/drv_w25q32.c</FilePath>
+            </File>
+            <File>
+              <FileName>drv_extflash_adapt.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/drv/drv_extflash_adapt.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>PWR_Platform/dos</GroupName>
         </Group>
         <Group>
           <GroupName>::CMSIS</GroupName>

@@ -3,9 +3,7 @@ name: BootLoader_V1
 type: ARM
 deviceName: null
 packDir: .pack/Keil/STM32F4xx_DFP.2.14.0
-srcDirs:
-  - drv
-  - app
+srcDirs: []
 virtualFolder:
   name: <virtual_root>
   files: []
@@ -52,10 +50,28 @@ virtualFolder:
           files:
             - path: Core/Src/system_stm32f4xx.c
           folders: []
-    - name: handware
+    - name: PWR_Platform/app
       files:
-        - path: handware/BootLoader.c
-        - path: handware/App_BootLoader.c
+        - path: PWR_Platform/app/app_bootloader.c
+        - path: PWR_Platform/app/at24c64.c
+      folders: []
+    - name: PWR_Platform/drv
+      files:
+        - path: PWR_Platform/drv/drv_iic.c
+        - path: PWR_Platform/drv/drv_spi.c
+        - path: PWR_Platform/drv/drv_w25q32.c
+        - path: PWR_Platform/drv/drv_extflash_adapt.c
+      folders: []
+    - name: PWR_Platform/hal
+      files:
+        - path: PWR_Platform/hal/hal_init.c
+        - path: PWR_Platform/hal/hal_extflash.c
+      folders: []
+    - name: PWR_Platform/lib
+      files:
+        - path: PWR_Platform/lib/lib_tick.c
+        - path: PWR_Platform/lib/lib_trace.c
+        - path: PWR_Platform/lib/lib_security.c
       folders: []
     - name: ::CMSIS
       files: []
@@ -77,11 +93,12 @@ targets:
         - Drivers/STM32F4xx_HAL_Driver/Inc/Legacy
         - Drivers/CMSIS/Device/ST/STM32F4xx/Include
         - Drivers/CMSIS/Include
-        - handware
         - .cmsis/include
         - MDK-ARM/RTE/_BootLoader_V1
-        - drv
-        - app
+        - PWR_Platform/app
+        - PWR_Platform/drv
+        - PWR_Platform/hal
+        - PWR_Platform/lib
       libList: []
     excludeList: []
     settings:

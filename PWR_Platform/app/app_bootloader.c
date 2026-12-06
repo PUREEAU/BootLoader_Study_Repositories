@@ -38,7 +38,8 @@
 #include "stdbool.h"
 #include "stdlib.h"
 #include "at24c64.h"
-#include "w25q32.h"
+#include "hal_extflash.h"
+#include "lib_trace.h"
 /*
 *********************************************************************************************************
 *                                              LOCAL DEFINES
@@ -51,23 +52,23 @@
 #define UPGRADE_KEY_CRC32           "CRC32:"
 #define UPGRADE_UNIT_BYTE           'B'
 
-/* ---- »ù´¡¿í¶È£¨±àÒëÆÚ³£Á¿£¬²»ÒÀÀµÈÎºÎ±äÁ¿£©---- */
+/* ---- åŸºç¡€å®½åº¦ï¼ˆç¼–è¯‘æœŸå¸¸é‡ï¼Œä¸ä¾èµ–ä»»ä½•å˜é‡ï¼‰---- */
 #define EE_SIZE_U8    1U
 #define EE_SIZE_U16   2U
 #define EE_SIZE_U32   4U
 
-/* ---- Éý¼¶ÐÅÏ¢ÇøµØÖ·Á´ ---- */
+/* ---- å‡çº§ä¿¡æ¯åŒºåœ°å€é“¾ ---- */
 #define EE_ADDR_UPG_BASE      0x0000U
 #define EE_ADDR_UPG_FW_LEN    (EE_ADDR_UPG_BASE)
 #define EE_ADDR_UPG_CRC_VALUE (EE_ADDR_UPG_FW_LEN + EE_SIZE_U32)
-#define EE_ADDR_UPG_MAGIC     (EE_ADDR_UPG_CRC_VALUE + EE_SIZE_U32)   /* ¼Ó×Ö¶ÎÊ±Íùºó½Ó */
+#define EE_ADDR_UPG_MAGIC     (EE_ADDR_UPG_CRC_VALUE + EE_SIZE_U32)   /* åŠ å­—æ®µæ—¶å¾€åŽæŽ¥ */
 /*
 *********************************************************************************************************
 *                                             LOCAL CONSTANTS
 *********************************************************************************************************
 */
 
-uint8_t bootLoaderReceiverBuff[BOOTLOADER_UART_RECEIVE_BUFF_SIZE];
+uint8_t bootLoaderReceiverBuff[BOOTLOADER_UART_RECEIVE_BUFF_SIZE + 1U];
 
 /*
 *********************************************************************************************************
@@ -75,7 +76,7 @@ uint8_t bootLoaderReceiverBuff[BOOTLOADER_UART_RECEIVE_BUFF_SIZE];
 *********************************************************************************************************
 */
 
-APP_BOOTLOADER_RECEIVE_STATE bootloader_state = BOOTLOADER_RECEIVE_INIT;
+volatile APP_BOOTLOADER_RECEIVE_STATE bootloader_state = BOOTLOADER_RECEIVE_INIT;
 APP_UPGRADE_INFO_T g_upgrade_info = {0};
 /*
 *********************************************************************************************************
@@ -95,12 +96,12 @@ APP_UPGRADE_INFO_T g_upgrade_info = {0};
 *********************************************************************************************************
 */
 
-/* ÉÏÎ»»ú·¢ËÍÊý¾Ý
+/* ä¸Šä½æœºå‘é€æ•°æ®
   StartLength:32768B;CRC32:0xAFD4A3DF
 */
 static bool Parse_Upgrade_Info(const uint8_t *buf)
 {
-    const char *p = (const char *)buf;          /* Ö»×ªÕâÒ»´Î */
+    const char *p = (const char *)buf;          /* åªè½¬è¿™ä¸€æ¬¡ */
 
     const char *p_len = strstr(p, UPGRADE_KEY_START_LENGTH);
     const char *p_crc = strstr(p, UPGRADE_KEY_CRC32);
@@ -119,6 +120,10 @@ static bool Parse_Upgrade_Info(const uint8_t *buf)
     p_crc += strlen(UPGRADE_KEY_CRC32);
     unsigned long crc = strtoul(p_crc, &endptr, 16);
     if (endptr == p_crc) {
+        return false;
+    }
+
+    if (len == 0UL || len > DEF_HAL_EXTFLASH_OTA_DL_SIZE) {
         return false;
     }
 
@@ -169,7 +174,7 @@ void App_BootLoader_Receive_Work(void){
         }
             break;
         case BOOTLOADER_RECEIVE_IDEL:{
-            //¿ÕÏÐ×´Ì¬£¬µÈ´ýÖÐ¶ÏÉèÖÃ BOOTLOADER_RECEIVE_UPGRADE_INFO
+            //ç©ºé—²çŠ¶æ€ï¼Œç­‰å¾…ä¸­æ–­è®¾ç½® BOOTLOADER_RECEIVE_UPGRADE_INFO
         }
             break;
         case BOOTLOADER_RECEIVE_UPGRADE_INFO:{
@@ -185,16 +190,16 @@ void App_BootLoader_Receive_Work(void){
             if(Save_Upgrade_Info()){
                 bootloader_state = BOOTLOADER_ERASE_W25Q32_FLASH;
             }else{
-                printf("[APP_BOOTLOADER]:Save_Upgrade_Info FILE\r\n");
+                LIB_TRACE_ERR("Save_Upgrade_Info failed\r\n");
                 bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             }
         }
             break;
         case BOOTLOADER_ERASE_W25Q32_FLASH:{
-            if(W25Q_Erase_Range(W25Q32_SIZE,g_upgrade_info.firmware_len.word)){
+            if (Hal_ExtFlashErase(HAL_EXTFLASH_PART_OTA_DL, 0U, g_upgrade_info.firmware_len.word) == HAL_EXTFLASH_OK) {
                 bootloader_state = BOOTLOADER_WRITE_W25Q32_FLASH;
             }else{
-                printf("[APP_BOOTLOADER]:W25Q_Erase_Range FILE\r\n");
+                LIB_TRACE_ERR("OTA download partition erase failed\r\n");
                 bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             }
         }
@@ -213,8 +218,9 @@ void App_BootLoader_Receive_Work(void){
 
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
-    if (huart->Instance == USART1)
+    if (huart != NULL && huart->Instance == USART1 && Size <= BOOTLOADER_UART_RECEIVE_BUFF_SIZE)
     {
+        bootLoaderReceiverBuff[Size] = '\0';
         if(bootloader_state == BOOTLOADER_RECEIVE_IDEL){
             bootloader_state = BOOTLOADER_RECEIVE_UPGRADE_INFO;
         }
