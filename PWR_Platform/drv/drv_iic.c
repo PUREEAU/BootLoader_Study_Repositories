@@ -1,75 +1,142 @@
+/*
+*********************************************************************************************************
+*                                                  DRV
+*                                              IIC Driver
+*                  ****************************************************************
+*                  ****************************************************************
+*
+* LICENSING TERMS:
+* ---------------
+*               TBD
+*
+*********************************************************************************************************
+*/
+/*
+*********************************************************************************************************
+*                                              IIC Driver
+* Filename      : drv_iic.c
+* Version       : V2.00.00
+* Programmer(s) : PUREEAU
+*********************************************************************************************************
+* Note(s)       : L2 驱动与器件适配层 - 软件模拟 IIC
+*
+*********************************************************************************************************
+*/
+/*
+*********************************************************************************************************
+*                                              INCLUDE FILES
+*********************************************************************************************************
+*/
+#define DEF_DRV_IIC_MODULE
 #include "drv_iic.h"
+#include "lib_tick.h"
+#include <stddef.h>
+/*
+*********************************************************************************************************
+*                                             LOCAL CONSTANTS
+*********************************************************************************************************
+*/
+/* 板级 EEPROM IIC 设备描述（复用 CubeMX main.h 引脚定义） */
+static const DRV_IIC_DEV_T s_eeprom_iic_dev = {
+    .SclPort = IIC_SCL_GPIO_Port,
+    .SclPin  = IIC_SCL_Pin,
+    .SdaPort = IIC_SDA_GPIO_Port,
+    .SdaPin  = IIC_SDA_Pin,
+};
+/*
+*********************************************************************************************************
+*                                            GLOBAL FUNCTIONS
+*********************************************************************************************************
+*/
 
-void IIC_Init(void){
-    IIC_SCL(1);
-    IIC_SDA(1);
+const DRV_IIC_DEV_T *Drv_IicGetEepromDev(void)
+{
+    return &s_eeprom_iic_dev;
 }
 
-void IIC_Start(void){
-    IIC_SDA(1);
-    HAL_Delay(1);
-    IIC_SCL(1);
-    HAL_Delay(1);
-    IIC_SDA(0);
-    HAL_Delay(1);
-    IIC_SCL(0);
-    HAL_Delay(1);
+void Drv_IicInit(const DRV_IIC_DEV_T *dev)
+{
+    if (dev == NULL) {
+        return;
+    }
+
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
 }
 
-void IIC_WriteByte(uint8_t byte)
+void Drv_IicStart(const DRV_IIC_DEV_T *dev){
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
+    Lib_TickDelayMs(1);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    Lib_TickDelayMs(1);
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_RESET);
+    Lib_TickDelayMs(1);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
+    Lib_TickDelayMs(1);
+}
+
+void Drv_IicWriteByte(const DRV_IIC_DEV_T *dev, uint8_t byte)
 {
     for (uint8_t i = 0; i < 8; i++)
     {
-        IIC_SDA((byte & (0x80 >> i)) ? 1 : 0);
-        HAL_Delay(1);
-        IIC_SCL(1);
-        HAL_Delay(1);
-        IIC_SCL(0);
-        HAL_Delay(1);
+        HAL_GPIO_WritePin(dev->SdaPort, dev->SdaPin,
+                          (byte & (0x80U >> i)) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        Lib_TickDelayMs(1);
+        HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+        Lib_TickDelayMs(1);
+        HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
+        Lib_TickDelayMs(1);
     }
 }
-
-void IIC_Stop(void){
-    IIC_SDA(0);
-    HAL_Delay(1);
-    IIC_SCL(1);
-    HAL_Delay(1);
-    IIC_SDA(1);
-    HAL_Delay(1);
+void Drv_IicStop(const DRV_IIC_DEV_T *dev)
+{
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_RESET);
+    Lib_TickDelayMs(1);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    Lib_TickDelayMs(1);
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
+    Lib_TickDelayMs(1);
 }
 
-uint8_t IIC_ReadByte(void){
-    uint8_t byte = 0;
-    IIC_SDA(1);
+uint8_t Drv_IicReadByte(const DRV_IIC_DEV_T *dev)
+{
+    uint8_t byte = 0U;
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
     for (uint8_t i = 0; i < 8; i++)
     {
-        IIC_SCL(1);
-        if(IIC_R_SDA){
-            byte |= (0x80 >> i);
+        HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+        if (HAL_GPIO_ReadPin(dev->SdaPort, dev->SdaPin) == GPIO_PIN_SET) {
+            byte |= (uint8_t)(0x80U >> i);
         }
-        IIC_SCL(0);
+        HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
     }
     return byte;
 }
-
-uint8_t IIC_ReadAck(void)
+uint8_t Drv_IicReadAck(const DRV_IIC_DEV_T *dev)
 {
     uint8_t ack;
-    IIC_SDA(1);
-    IIC_SCL(1);
-    ack = IIC_R_SDA;
-    IIC_SCL(0);
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    ack = (HAL_GPIO_ReadPin(dev->SdaPort, dev->SdaPin) == GPIO_PIN_SET) ? 1U : 0U;
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
     return ack;
 }
 
-void IIC_SendAck(void){
-    IIC_SDA(0);
-    IIC_SCL(1);
-    IIC_SCL(0);
+void Drv_IicSendAck(const DRV_IIC_DEV_T *dev)
+{
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
+}
+void Drv_IicSendNoAck(const DRV_IIC_DEV_T *dev)
+{
+    HAL_GPIO_WritePin(dev->SdaPort,  dev->SdaPin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(dev->SclPort,  dev->SclPin, GPIO_PIN_RESET);
 }
 
-void IIC_SendNoAck(void){
-    IIC_SDA(1);
-    IIC_SCL(1);
-    IIC_SCL(0);
-}
+/*
+*********************************************************************************************************
+*                                               MODULE END
+*********************************************************************************************************
+*/

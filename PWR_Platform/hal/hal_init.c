@@ -32,7 +32,7 @@
 #define DEF_HAL_INIT_MODULE
 #include "hal_init.h"
 #include "hal_extflash.h"
-#include "drv_iic.h"
+#include "hal_at24c64.h"
 #include "lib_trace.h"
 #include "usart.h"
 
@@ -60,8 +60,10 @@ int Hal_InitPerif(void)
     /* 1. 注入 L3 日志串口输出通道 */
     Lib_TraceSetOutputFn(Hal_InitTraceUartOutput);
 
-    /* 2. 初始化板级总线（EEPROM IIC 暂保留原接口，后续可按同架构迁移） */
-    IIC_Init();
+    /* 2. 初始化 L4 AT24C64 EEPROM 存储服务（内部经 L2 IIC 与 AT24C64 驱动完成初始化） */
+    if (Hal_At24c64Init() != HAL_AT24C64_OK) {
+        return HAL_EXTFLASH_ERR_DRV;
+    }
 
     /* 3. 初始化 L4 外置 Flash 存储服务（内部经 L2 虚表完成 SPI 与 W25Q32 初始化及 ID 校验） */
     return Hal_ExtFlashInit();
