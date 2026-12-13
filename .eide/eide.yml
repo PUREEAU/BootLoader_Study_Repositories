@@ -53,11 +53,11 @@ virtualFolder:
     - name: PWR_Platform/app
       files:
         - path: PWR_Platform/app/app_bootloader.c
-        - path: PWR_Platform/app/at24c64.c
       folders: []
     - name: PWR_Platform/drv
       files:
         - path: PWR_Platform/drv/drv_iic.c
+        - path: PWR_Platform/drv/drv_at24c64.c
         - path: PWR_Platform/drv/drv_spi.c
         - path: PWR_Platform/drv/drv_w25q32.c
         - path: PWR_Platform/drv/drv_extflash_adapt.c
@@ -66,6 +66,8 @@ virtualFolder:
       files:
         - path: PWR_Platform/hal/hal_init.c
         - path: PWR_Platform/hal/hal_extflash.c
+        - path: PWR_Platform/hal/hal_at24c64.c
+        - path: PWR_Platform/hal/hal_bootloader.c
       folders: []
     - name: PWR_Platform/lib
       files:

@@ -514,11 +514,6 @@
               <FileType>1</FileType>
               <FilePath>../PWR_Platform/app/app_bootloader.c</FilePath>
             </File>
-            <File>
-              <FileName>at24c64.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>../PWR_Platform/app/at24c64.c</FilePath>
-            </File>
           </Files>
         </Group>
         <Group>
@@ -533,6 +528,16 @@
               <FileName>hal_extflash.c</FileName>
               <FileType>1</FileType>
               <FilePath>../PWR_Platform/hal/hal_extflash.c</FilePath>
+            </File>
+            <File>
+              <FileName>hal_at24c64.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/hal/hal_at24c64.c</FilePath>
+            </File>
+            <File>
+              <FileName>hal_bootloader.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/hal/hal_bootloader.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -563,6 +568,11 @@
               <FileName>drv_iic.c</FileName>
               <FileType>1</FileType>
               <FilePath>../PWR_Platform/drv/drv_iic.c</FilePath>
+            </File>
+            <File>
+              <FileName>drv_at24c64.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../PWR_Platform/drv/drv_at24c64.c</FilePath>
             </File>
             <File>
               <FileName>drv_spi.c</FileName>

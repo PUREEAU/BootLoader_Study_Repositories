@@ -25,6 +25,7 @@
 /* USER CODE BEGIN Includes */
 #include "hal_init.h"
 #include "hal_extflash.h"
+#include "app_bootloader.h"
 #include "lib_trace.h"
 /* USER CODE END Includes */
 
@@ -105,7 +106,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* The firmware receive/install state machine is still under development. */
+    App_BootLoader_Receive_Work();
   }
   /* USER CODE END 3 */
 }
