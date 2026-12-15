@@ -23,6 +23,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_bootloader.h"
 #include "hal_init.h"
 #include "hal_extflash.h"
 #include "app_bootloader.h"
@@ -106,7 +107,11 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+#if WORK_MODE == App
     App_BootLoader_Receive_Work();
+#elif WORK_MODE == BootLoader
+    App_BootLoader_Work();
+#endif
   }
   /* USER CODE END 3 */
 }

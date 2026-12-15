@@ -33,6 +33,8 @@
 #include "hal_init.h"
 #include "hal_extflash.h"
 #include "hal_at24c64.h"
+#include "hal_led.h"
+#include "hal_button.h"
 #include "lib_trace.h"
 #include "usart.h"
 
@@ -60,12 +62,16 @@ int Hal_InitPerif(void)
     /* 1. 注入 L3 日志串口输出通道 */
     Lib_TraceSetOutputFn(Hal_InitTraceUartOutput);
 
-    /* 2. 初始化 L4 AT24C64 EEPROM 存储服务（内部经 L2 IIC 与 AT24C64 驱动完成初始化） */
+    /* 2. 初始化 L4 板级 LED 与按键交互服务状态 */
+    Hal_LedInit();
+    Hal_ButtonInit();
+
+    /* 3. 初始化 L4 AT24C64 EEPROM 存储服务（内部经 L2 IIC 与 AT24C64 驱动完成初始化） */
     if (Hal_At24c64Init() != HAL_AT24C64_OK) {
         return HAL_EXTFLASH_ERR_DRV;
     }
 
-    /* 3. 初始化 L4 外置 Flash 存储服务（内部经 L2 虚表完成 SPI 与 W25Q32 初始化及 ID 校验） */
+    /* 4. 初始化 L4 外置 Flash 存储服务（内部经 L2 虚表完成 SPI 与 W25Q32 初始化及 ID 校验） */
     return Hal_ExtFlashInit();
 }
 

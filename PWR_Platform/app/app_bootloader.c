@@ -40,6 +40,9 @@
 #include "hal_extflash.h"
 #include "hal_at24c64.h"
 #include "hal_bootloader.h"
+#include "hal_flash.h"
+#include "hal_led.h"
+#include "hal_button.h"
 #include "lib_trace.h"
 
 /*
@@ -55,25 +58,30 @@
 /* 升级有效标志魔数：UPG = Upgrade 升级，MAGIC = 魔数，须与 Bootloader 工程约定一致 */
 #define APP_BOOTLOADER_UPG_MAGIC    (0x5A5AA5A5UL)
 
+/* 片内 Flash 分块搬运缓冲区大小（BUF = Buffer 缓冲区，需为 4 的倍数） */
+#define APP_FLASH_COPY_BUF_SIZE     (256U)
+
 /*
 *********************************************************************************************************
 *                                            LOCAL DATA_TYPES
 *********************************************************************************************************
 */
+/* 固件分帧接收上下文结构体（T = Type 类型） */
 typedef struct app_upgrade_receive_context_t {
-    uint32_t written_bytes;
-    uint16_t expected_sequence;
-    uint16_t total_packets;
-    bool     is_started;
+    uint32_t written_bytes;             /* 已写入外部 Flash 的固件字节数 */
+    uint16_t expected_sequence;         /* 期望接收的下一帧序号（从 0 递增） */
+    uint16_t total_packets;             /* 固件分帧总包数 */
+    bool     is_started;                /* 是否已收到第 0 帧并启动接收流程 */
 } APP_UPGRADE_RECEIVE_CONTEXT_T;
-
+/* 单帧解包结果枚举（E = Enum 枚举，CRC = 循环冗余校验） */
 typedef enum app_bootloader_unpack_result_e {
-    BOOTLOADER_UNPACK_WAIT_MORE = 0,
-    BOOTLOADER_UNPACK_OK,
-    BOOTLOADER_UNPACK_ERROR_SEQUENCE,
-    BOOTLOADER_UNPACK_ERROR_CRC,
-    BOOTLOADER_UNPACK_ERROR_FLASH,
+    BOOTLOADER_UNPACK_WAIT_MORE = 0,    /* 数据不足一帧，继续等待串口数据 */
+    BOOTLOADER_UNPACK_OK,               /* 成功解包并写入一帧 */
+    BOOTLOADER_UNPACK_ERROR_SEQUENCE,   /* 帧序号或总包数不连续/不匹配 */
+    BOOTLOADER_UNPACK_ERROR_CRC,        /* 单帧 CRC16 校验失败 */
+    BOOTLOADER_UNPACK_ERROR_FLASH,      /* 写入外部 Flash 失败或长度越界 */
 } APP_BOOTLOADER_UNPACK_RESULT_E;
+
 /*
 *********************************************************************************************************
 *                                             LOCAL CONSTANTS
@@ -88,7 +96,7 @@ uint8_t bootLoaderReceiverBuff[BOOTLOADER_UART_RECEIVE_BUFF_SIZE + 1U];
 *********************************************************************************************************
 */
 
-volatile APP_BOOTLOADER_RECEIVE_STATE bootloader_state = BOOTLOADER_RECEIVE_INIT;
+volatile APP_BOOTLOADER_RECEIVE_STATE app_bootloader_state = BOOTLOADER_RECEIVE_INIT;
 APP_UPGRADE_INFO_T g_upgrade_info = {0};
 
 /*
@@ -97,6 +105,9 @@ APP_UPGRADE_INFO_T g_upgrade_info = {0};
 *********************************************************************************************************
 */
 static APP_UPGRADE_RECEIVE_CONTEXT_T s_upgrade_receive_context = {0};
+static volatile APP_BOOTLOADER_STATE_E s_bootloader_state = BOOTLOADER_INIT;
+static uint32_t s_upgrade_fw_len = 0UL;
+static uint32_t s_upgrade_crc32 = 0UL;
 
 /*
 *********************************************************************************************************
@@ -104,31 +115,38 @@ static APP_UPGRADE_RECEIVE_CONTEXT_T s_upgrade_receive_context = {0};
 *********************************************************************************************************
 */
 static bool                           Parse_Upgrade_Info(const uint8_t *buf);
-static APP_BOOTLOADER_UNPACK_RESULT_E BootLoader_UnpackAndWriteOneFrame(void);
+static APP_BOOTLOADER_UNPACK_RESULT_E App_BootLoaderUnpackAndWriteOneFrame(void);
+static void                           App_ReceiveDataLedWork(void);
+static APP_BOOTLOADER_STATE_E         App_BootLoaderKeyScan(void);
+static bool                           App_BootLoaderCopyExtFlashToInternal(HAL_EXTFLASH_PART_E part, uint32_t fw_len);
 
-/* 上位机发送数据
-  StartLength:32768B;CRC32:0xAFD4A3DF
-*/
+/**
+ * @brief  解析上位机下发的升级头信息字符串
+ *         示例格式：StartLength:32768B;CRC32:0xAFD4A3DF
+ * @param  buf  Buffer（串口接收缓冲区指针）
+ * @retval true 解析成功且长度合法；false 格式错误或超限
+ */
 static bool Parse_Upgrade_Info(const uint8_t *buf)
 {
-    const char *p = (const char *)buf;          /* 只转这一次 */
+    const char    *p = (const char *)buf;
+    const char    *p_len = strstr(p, UPGRADE_KEY_START_LENGTH);
+    const char    *p_crc = strstr(p, UPGRADE_KEY_CRC32);
+    char          *endptr = NULL;
+    unsigned long  len;
+    unsigned long  crc;
 
-    const char *p_len = strstr(p, UPGRADE_KEY_START_LENGTH);
-    const char *p_crc = strstr(p, UPGRADE_KEY_CRC32);
     if (p_len == NULL || p_crc == NULL) {
         return false;
     }
 
-    char *endptr = NULL;
-
     p_len += strlen(UPGRADE_KEY_START_LENGTH);
-    unsigned long len = strtoul(p_len, &endptr, 10);
+    len = strtoul(p_len, &endptr, 10);
     if (endptr == p_len || *endptr != UPGRADE_UNIT_BYTE) {
         return false;
     }
 
     p_crc += strlen(UPGRADE_KEY_CRC32);
-    unsigned long crc = strtoul(p_crc, &endptr, 16);
+    crc = strtoul(p_crc, &endptr, 16);
     if (endptr == p_crc) {
         return false;
     }
@@ -146,7 +164,7 @@ static bool Parse_Upgrade_Info(const uint8_t *buf)
  * @brief  从串口环形缓冲区中解析并写入一帧固件数据到外置 Flash
  * @retval APP_BOOTLOADER_UNPACK_RESULT_E 单帧解包与写入结果
  */
-static APP_BOOTLOADER_UNPACK_RESULT_E BootLoader_UnpackAndWriteOneFrame(void)
+static APP_BOOTLOADER_UNPACK_RESULT_E App_BootLoaderUnpackAndWriteOneFrame(void)
 {
     uint8_t  frame_buffer[DEF_HAL_BOOTLOADER_FRAME_MAX_BYTES];
     uint16_t payload_length;
@@ -227,6 +245,71 @@ static APP_BOOTLOADER_UNPACK_RESULT_E BootLoader_UnpackAndWriteOneFrame(void)
     return BOOTLOADER_UNPACK_WAIT_MORE;
 }
 
+static void App_ReceiveDataLedWork(void)
+{
+    Hal_LedSetMode(HAL_LED_ID_SYS, HAL_LED_MODE_BLINK_APP);
+    Hal_LedWork();
+}
+/**
+ * @brief  查询 L4 按键扫描事件并映射为 Bootloader 业务状态机下一步状态
+ * @retval APP_BOOTLOADER_STATE_E 下一步状态机状态
+ */
+static APP_BOOTLOADER_STATE_E App_BootLoaderKeyScan(void)
+{
+    switch (Hal_ButtonScan()) {
+        case HAL_BUTTON_EVENT_IDLE_TIMEOUT:
+            return BOOTLOADER_JUMPTOAPP;
+
+        case HAL_BUTTON_EVENT_SHORT_PRESS:
+            return BOOTLOADER_FLASHUPGRADE_WORK;
+
+        case HAL_BUTTON_EVENT_MEDIUM_PRESS:
+            return BOOTLOADER_BACKUPUPGRADE_WORK;
+
+        case HAL_BUTTON_EVENT_LONG_PRESS:
+            return BOOTLOADER_UARTUPGRADE_WORK;
+
+        case HAL_BUTTON_EVENT_NONE:
+        default:
+            return BOOTLOADER_WAITKEYTOWORKMODE;
+    }
+}
+/**
+ * @brief  从外部 Flash 指定分区搬运固件到片内 App Flash
+ * @param  part    外部 Flash 逻辑分区 ID
+ * @param  fw_len  Firmware Length（待搬运固件总长度，单位：字节）
+ * @retval true 搬运成功；false 擦除、读取或编程失败
+ */
+static bool App_BootLoaderCopyExtFlashToInternal(HAL_EXTFLASH_PART_E part, uint32_t fw_len)
+{
+    /* buf = Buffer（分块搬运缓冲区），4 字节对齐以便按 32 位字写入片内 Flash */
+    uint8_t  buf[APP_FLASH_COPY_BUF_SIZE] __attribute__((aligned(4)));
+    uint32_t offset = 0UL;
+
+    if (Hal_FlashEraseApp(0UL, fw_len) != HAL_FLASH_OK) {
+        return false;
+    }
+
+    while (offset < fw_len) {
+        uint32_t remain    = fw_len - offset;
+        uint32_t chunk_len = (remain > APP_FLASH_COPY_BUF_SIZE) ? APP_FLASH_COPY_BUF_SIZE : remain;
+
+        if (Hal_ExtFlashRead(part, offset, buf, chunk_len) != HAL_EXTFLASH_OK) {
+            LIB_TRACE_ERR("ExtFlash read failed at offset %lu\r\n", (unsigned long)offset);
+            return false;
+        }
+
+        if (Hal_FlashWriteApp(offset, buf, chunk_len) != HAL_FLASH_OK) {
+            return false;
+        }
+
+        Hal_LedWork();
+        offset += chunk_len;
+    }
+
+    return true;
+}
+
 /*
 *********************************************************************************************************
 *                                       LOCAL CONFIGURATION ERRORS
@@ -247,11 +330,14 @@ static APP_BOOTLOADER_UNPACK_RESULT_E BootLoader_UnpackAndWriteOneFrame(void)
 
 void App_BootLoader_Receive_Work(void)
 {
-    switch (bootloader_state) {
+    /* App 运行期间持续非阻塞闪烁指示灯，避免阻塞主循环与串口收包 */
+    App_ReceiveDataLedWork();
+
+    switch (app_bootloader_state) {
         case BOOTLOADER_RECEIVE_INIT: {
             memset(bootLoaderReceiverBuff, '\0', BOOTLOADER_UART_RECEIVE_BUFF_SIZE);
             HAL_UARTEx_ReceiveToIdle_IT(&huart1, bootLoaderReceiverBuff, BOOTLOADER_UART_RECEIVE_BUFF_SIZE);
-            bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+            app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
         }
             break;
         case BOOTLOADER_RECEIVE_IDEL: {
@@ -260,10 +346,10 @@ void App_BootLoader_Receive_Work(void)
 
         case BOOTLOADER_RECEIVE_UPGRADE_INFO: {
             if (Parse_Upgrade_Info(bootLoaderReceiverBuff)) {
-                bootloader_state = BOOTLOADER_SAVE_UPGRADE_INFO;
+                app_bootloader_state = BOOTLOADER_SAVE_UPGRADE_INFO;
             } else {
                 memset(bootLoaderReceiverBuff, '\0', BOOTLOADER_UART_RECEIVE_BUFF_SIZE);
-                bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             }
         }
             break;
@@ -275,9 +361,9 @@ void App_BootLoader_Receive_Work(void)
                                      g_upgrade_info.crc_value.bytes,
                                      sizeof(g_upgrade_info.crc_value.bytes)) != HAL_AT24C64_OK) {
                 LIB_TRACE_ERR("Upgrade information save failed\r\n");
-                bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             } else {
-                bootloader_state = BOOTLOADER_ERASE_W25Q32_FLASH;
+                app_bootloader_state = BOOTLOADER_ERASE_W25Q32_FLASH;
             }
         }
             break;
@@ -287,15 +373,15 @@ void App_BootLoader_Receive_Work(void)
                 Hal_BootloaderRingReset();
                 memset(&s_upgrade_receive_context, 0, sizeof(s_upgrade_receive_context));
                 LIB_TRACE_INFO("OTA flash erased, ready for packets\r\n");
-                bootloader_state = BOOTLOADER_WRITE_W25Q32_FLASH;
+                app_bootloader_state = BOOTLOADER_WRITE_W25Q32_FLASH;
             } else {
                 LIB_TRACE_ERR("OTA download partition erase failed\r\n");
-                bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             }
         }
             break;
         case BOOTLOADER_WRITE_W25Q32_FLASH: {
-            APP_BOOTLOADER_UNPACK_RESULT_E unpack_result = BootLoader_UnpackAndWriteOneFrame();
+            APP_BOOTLOADER_UNPACK_RESULT_E unpack_result = App_BootLoaderUnpackAndWriteOneFrame();
 
             if (unpack_result == BOOTLOADER_UNPACK_OK) {
                 if (s_upgrade_receive_context.is_started &&
@@ -320,13 +406,13 @@ void App_BootLoader_Receive_Work(void)
                             LIB_TRACE_ERR("Write OTA upgrade magic failed!\r\n");
                             memset(&s_upgrade_receive_context, 0, sizeof(s_upgrade_receive_context));
                             Hal_BootloaderRingReset();
-                            bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                            app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
                         }
                     } else {
                         LIB_TRACE_ERR("Whole firmware CRC32 mismatch!\r\n");
                         memset(&s_upgrade_receive_context, 0, sizeof(s_upgrade_receive_context));
                         Hal_BootloaderRingReset();
-                        bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                        app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
                     }
                 }
             } else if (unpack_result != BOOTLOADER_UNPACK_WAIT_MORE) {
@@ -334,11 +420,110 @@ void App_BootLoader_Receive_Work(void)
                               (int)unpack_result, s_upgrade_receive_context.expected_sequence);
                 memset(&s_upgrade_receive_context, 0, sizeof(s_upgrade_receive_context));
                 Hal_BootloaderRingReset();
-                bootloader_state = BOOTLOADER_RECEIVE_IDEL;
+                app_bootloader_state = BOOTLOADER_RECEIVE_IDEL;
             }
         }
             break;
         default:
+            break;
+    }
+}
+
+void App_BootLoader_JumpToApp(void)
+{
+}
+
+/**
+ * @brief  Bootloader 端主调度状态机函数（在 Bootloader 模式下周期调用）
+ */
+void App_BootLoader_Work(void)
+{
+    /* Bootloader 运行期间使用单闪灯效，与正常 App（500ms 均闪）及备份 App（双闪）区分 */
+    Hal_LedSetMode(HAL_LED_ID_SYS, HAL_LED_MODE_BLINK_BOOTLOADER);
+    Hal_LedWork();
+
+    switch (s_bootloader_state) {
+        case BOOTLOADER_INIT: {
+            s_bootloader_state = BOOTLOADER_IDLE;
+        }
+            break;
+
+        case BOOTLOADER_IDLE: {
+            s_upgrade_fw_len   = 0UL;
+            s_upgrade_crc32    = 0UL;
+            Hal_ButtonInit();
+            s_bootloader_state = BOOTLOADER_WAITKEYTOWORKMODE;
+        }
+            break;
+
+        case BOOTLOADER_WAITKEYTOWORKMODE: {
+            s_bootloader_state = App_BootLoaderKeyScan();
+        }
+            break;
+        case BOOTLOADER_FLASHUPGRADE_WORK: {
+            /* ext_crc32 = External Flash CRC32（外部 Flash 固件校验值） */
+            uint32_t ext_crc32 = 0UL;
+
+            /* 1. 先从 AT24C64 读出固件长度与期望 CRC32，并校验长度合法性 */
+            if (Hal_At24c64ReadItem(HAL_AT24C64_ITEM_UPG_FW_LEN, &s_upgrade_fw_len, sizeof(s_upgrade_fw_len)) != HAL_AT24C64_OK ||
+                Hal_At24c64ReadItem(HAL_AT24C64_ITEM_UPG_CRC_VALUE, &s_upgrade_crc32, sizeof(s_upgrade_crc32)) != HAL_AT24C64_OK ||
+                s_upgrade_fw_len == 0UL ||
+                s_upgrade_fw_len > DEF_HAL_FLASH_APP_MAX_SIZE) {
+                LIB_TRACE_ERR("Read upgrade info invalid: len=%lu\r\n", (unsigned long)s_upgrade_fw_len);
+                s_bootloader_state = BOOTLOADER_IDLE;
+                break;
+            }
+            /* 2. 擦写片内 App Flash 前先校验外部 Flash 固件完整性，防止损坏旧 App */
+            if (Hal_ExtFlashCalcCrc32(HAL_EXTFLASH_PART_OTA_DL, 0UL, s_upgrade_fw_len, &ext_crc32) != HAL_EXTFLASH_OK ||
+                ext_crc32 != s_upgrade_crc32) {
+                LIB_TRACE_ERR("ExtFlash CRC32 mismatch: calc=0x%08lX exp=0x%08lX\r\n",
+                              (unsigned long)ext_crc32, (unsigned long)s_upgrade_crc32);
+                s_bootloader_state = BOOTLOADER_IDLE;
+                break;
+            }
+
+            /* 3. 外部 Flash 校验通过后，擦除并搬运固件到片内 App Flash */
+            if (App_BootLoaderCopyExtFlashToInternal(HAL_EXTFLASH_PART_OTA_DL, s_upgrade_fw_len) == true) {
+                s_bootloader_state = BOOTLOADER_CRCUPGRADE_FLASH;
+            } else {
+                s_bootloader_state = BOOTLOADER_IDLE;
+            }
+        }
+            break;
+        case BOOTLOADER_BACKUPUPGRADE_WORK: {
+            /* TODO: 接入从 HAL_EXTFLASH_PART_OTA_BAK 备份区恢复固件逻辑 */
+            s_bootloader_state = BOOTLOADER_CRCUPGRADE_FLASH;
+        }
+            break;
+
+        case BOOTLOADER_UARTUPGRADE_WORK: {
+            /* TODO: 接入串口直连升级固件逻辑 */
+            s_bootloader_state = BOOTLOADER_CRCUPGRADE_FLASH;
+        }
+            break;
+        case BOOTLOADER_CRCUPGRADE_FLASH: {
+            uint32_t calculated_crc32 = 0UL;
+
+            if (Hal_FlashCalcAppCrc32(0UL, s_upgrade_fw_len, &calculated_crc32) == HAL_FLASH_OK &&
+                calculated_crc32 == s_upgrade_crc32) {
+                LIB_TRACE_INFO("Internal App Flash CRC32 OK: 0x%08lX\r\n", (unsigned long)calculated_crc32);
+                s_bootloader_state = BOOTLOADER_JUMPTOAPP;
+            } else {
+                LIB_TRACE_ERR("Internal App Flash CRC32 mismatch: calc=0x%08lX exp=0x%08lX\r\n",
+                              (unsigned long)calculated_crc32, (unsigned long)s_upgrade_crc32);
+                s_bootloader_state = BOOTLOADER_IDLE;
+            }
+        }
+            break;
+        case BOOTLOADER_JUMPTOAPP: {
+            /* TODO: 接入跳转到片内 App 启动向量逻辑 */
+            s_bootloader_state = BOOTLOADER_IDLE;
+        }
+            break;
+
+        default: {
+            s_bootloader_state = BOOTLOADER_IDLE;
+        }
             break;
     }
 }

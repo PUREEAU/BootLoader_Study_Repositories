@@ -247,10 +247,10 @@ uint16_t Hal_BootloaderCalcCrc16Modbus(const uint8_t *data_buf, uint16_t data_by
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
     if (huart != NULL && huart->Instance == USART1 && Size <= BOOTLOADER_UART_RECEIVE_BUFF_SIZE) {
-        if (bootloader_state == BOOTLOADER_RECEIVE_IDEL) {
+        if (app_bootloader_state == BOOTLOADER_RECEIVE_IDEL) {
             bootLoaderReceiverBuff[Size] = '\0';
-            bootloader_state = BOOTLOADER_RECEIVE_UPGRADE_INFO;
-        } else if (bootloader_state == BOOTLOADER_WRITE_W25Q32_FLASH) {
+            app_bootloader_state = BOOTLOADER_RECEIVE_UPGRADE_INFO;
+        } else if (app_bootloader_state == BOOTLOADER_WRITE_W25Q32_FLASH) {
             Hal_BootloaderRingPush(bootLoaderReceiverBuff, Size);
         }
         HAL_UARTEx_ReceiveToIdle_IT(&huart1, bootLoaderReceiverBuff, BOOTLOADER_UART_RECEIVE_BUFF_SIZE);

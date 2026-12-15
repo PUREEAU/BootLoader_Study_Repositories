@@ -57,5 +57,5 @@ dkms.conf
 # Keil uVision user-specific GUI state
 MDK-ARM/*.uvguix.*
 
-/PWR_Platform/dos
-/PWR_Platform/templates
+# /PWR_Platform/dos
+# /PWR_Platform/templates

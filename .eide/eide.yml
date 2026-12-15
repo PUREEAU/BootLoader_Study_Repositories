@@ -68,6 +68,9 @@ virtualFolder:
         - path: PWR_Platform/hal/hal_extflash.c
         - path: PWR_Platform/hal/hal_at24c64.c
         - path: PWR_Platform/hal/hal_bootloader.c
+        - path: PWR_Platform/hal/hal_flash.c
+        - path: PWR_Platform/hal/hal_button.c
+        - path: PWR_Platform/hal/hal_led.c
       folders: []
     - name: PWR_Platform/lib
       files:
@@ -88,6 +91,9 @@ targets:
       defineList:
         - USE_HAL_DRIVER
         - STM32F429xx
+        - App=1
+        - BootLoader=0
+        - WORK_MODE=BootLoader
       incList:
         - .
         - Core/Inc
