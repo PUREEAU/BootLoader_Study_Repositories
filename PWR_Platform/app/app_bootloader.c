@@ -33,7 +33,6 @@
 
 #include "app_bootloader.h"
 #include "usart.h"
-#include "stdio.h"
 #include "string.h"
 #include "stdbool.h"
 #include "stdlib.h"
@@ -429,8 +428,76 @@ void App_BootLoader_Receive_Work(void)
     }
 }
 
-void App_BootLoader_JumpToApp(void)
+/* App 分区边界使用左闭右开区间，便于进行向量地址范围检查。 */
+#define APP_START_ADDR                 DEF_HAL_FLASH_APP_START_ADDR
+#define APP_END_ADDR_EXCLUSIVE         (DEF_HAL_FLASH_APP_END_ADDR + 1UL)
+#define APP_SRAM_START_ADDR            (0x20000000UL)
+#define APP_SRAM_END_ADDR_EXCLUSIVE    (0x20030000UL)
+#define APP_VECTOR_TABLE_ALIGNMENT    (0x200UL)
+
+/**
+ * @brief  校验 App 向量表并跳转到 App Reset Handler
+ * @retval false App 向量表无效，未执行跳转
+ * @retval true  App Reset Handler 意外返回
+ */
+bool App_BootLoader_JumpToApp(void)
 {
+    uint32_t app_stack;
+    uint32_t app_reset_addr;
+    uint32_t app_reset_code_addr;
+    uint32_t irq_index;
+    void (*app_reset_handler)(void);
+
+    if ((APP_START_ADDR & (APP_VECTOR_TABLE_ALIGNMENT - 1UL)) != 0UL) {
+        LIB_TRACE_ERR("App vector table address is not aligned\r\n");
+        return false;
+    }
+
+    app_stack      = *(__IO uint32_t *)APP_START_ADDR;
+    app_reset_addr = *(__IO uint32_t *)(APP_START_ADDR + sizeof(uint32_t));
+
+    /* 初始 MSP 必须 8 字节对齐；SRAM 顶地址可作为初始 MSP。 */
+    if (((app_stack & 0x07UL) != 0UL) ||
+        (app_stack <= APP_SRAM_START_ADDR) ||
+        (app_stack > APP_SRAM_END_ADDR_EXCLUSIVE)) {
+        LIB_TRACE_ERR("Invalid App initial stack pointer: 0x%08lX\r\n",
+                      (unsigned long)app_stack);
+        return false;
+    }
+
+    /* Reset Handler 必须是 Thumb 地址，且位于 App Flash 分区内。 */
+    app_reset_code_addr = app_reset_addr & ~1UL;
+    if (((app_reset_addr & 1UL) == 0UL) ||
+        (app_reset_code_addr < APP_START_ADDR) ||
+        (app_reset_code_addr >= APP_END_ADDR_EXCLUSIVE)) {
+        LIB_TRACE_ERR("Invalid App Reset Handler: 0x%08lX\r\n",
+                      (unsigned long)app_reset_addr);
+        return false;
+    }
+
+    app_reset_handler = (void (*)(void))app_reset_addr;
+
+    /* 关闭 SysTick 和所有 NVIC 中断，清除挂起状态，避免中断带入 App。 */
+    __disable_irq();
+    SysTick->CTRL = 0UL;
+    SysTick->LOAD = 0UL;
+    SysTick->VAL  = 0UL;
+
+    for (irq_index = 0UL; irq_index < (sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0])); irq_index++) {
+        NVIC->ICER[irq_index] = 0xFFFFFFFFUL;
+        NVIC->ICPR[irq_index] = 0xFFFFFFFFUL;
+    }
+
+    SCB->VTOR = APP_START_ADDR;
+    __DSB();
+    __ISB();
+
+    /* 设置 App 初始栈并调用 Reset Handler；正常情况下该函数不会返回。 */
+    __set_MSP(app_stack);
+    app_reset_handler();
+
+    /* 仅在 Reset Handler 异常返回时到达；调用方将触发系统复位。 */
+    return true;
 }
 
 /**
@@ -516,7 +583,11 @@ void App_BootLoader_Work(void)
         }
             break;
         case BOOTLOADER_JUMPTOAPP: {
-            /* TODO: 接入跳转到片内 App 启动向量逻辑 */
+            if (App_BootLoader_JumpToApp()) {
+                LIB_TRACE_ERR("App Reset Handler returned unexpectedly\r\n");
+                NVIC_SystemReset();
+            }
+            LIB_TRACE_ERR("App vector table invalid; stay in Bootloader\r\n");
             s_bootloader_state = BOOTLOADER_IDLE;
         }
             break;

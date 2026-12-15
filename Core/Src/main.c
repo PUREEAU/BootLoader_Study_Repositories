@@ -70,7 +70,13 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+#if WORK_MODE == App
+    __disable_irq();
+    SCB->VTOR = 0x08008000;
+    __enable_irq();
+#elif WORK_MODE == BootLoader
 
+#endif
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/

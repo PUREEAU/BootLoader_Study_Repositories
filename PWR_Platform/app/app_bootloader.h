@@ -28,6 +28,7 @@
 *                                          INCLUDE HEADER FILES
 *********************************************************************************************************
 */
+#include <stdbool.h>
 #include "main.h"
 #include "hal_bootloader.h"
 #include "hal_flash.h"
@@ -86,6 +87,7 @@ DEF_APP_BOOTLOADER_EXT APP_UPGRADE_INFO_T                    g_upgrade_info;
 */
 DEF_APP_BOOTLOADER_EXT void App_BootLoader_Receive_Work(void);
 DEF_APP_BOOTLOADER_EXT void App_BootLoader_Work(void);
+DEF_APP_BOOTLOADER_EXT bool App_BootLoader_JumpToApp(void);
 
 /*
 *********************************************************************************************************
